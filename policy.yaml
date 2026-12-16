@@ -1,0 +1,61 @@
+# Policy for a hotel group's guest-services agents.
+# Reviewed by: guest services ops + security. Changes go through pull request.
+
+version: 1
+
+defaults:
+  rate_limit: {max_calls: 60, window_seconds: 60}
+  approval_ttl_seconds: 900          # unanswered approvals expire after 15 minutes
+  approver_roles: [duty_manager]     # human roles that can approve or deny queued calls
+  auditor_roles: [duty_manager, security]
+
+agents:
+  concierge-bot:
+    description: Guest-facing assistant used by front desk staff
+    rate_limit: {max_calls: 20, window_seconds: 60}
+    roles:
+      front_desk:
+        tools: [lookup_customer, issue_refund, update_reservation, cancel_reservation]
+        hours: {start: "06:00", end: "23:00", tz: UTC}
+      duty_manager:
+        tools: [lookup_customer, issue_refund, update_reservation, cancel_reservation, export_customer_list]
+
+  reporting-bot:
+    description: Internal analytics assistant
+    rate_limit: {max_calls: 5, window_seconds: 60}
+    roles:
+      analyst:
+        tools: [lookup_customer, export_customer_list]
+        hours: {start: "08:00", end: "18:00", tz: UTC}
+
+tools:
+  lookup_customer:
+    rules:
+      - {id: customer-in-caller-region, check: same_region, on_fail: deny}
+
+  issue_refund:
+    rules:
+      - {id: customer-in-caller-region, check: same_region, on_fail: deny}
+      - {id: refund-hard-cap, field: amount, op: "<=", value: 1000, on_fail: deny}
+      - {id: refund-approval-threshold, field: amount, op: "<=", value: 200, on_fail: require_approval}
+    cumulative:
+      # Catches one large refund split into several small ones for the same guest.
+      - {id: refund-daily-per-customer, field: amount, key: customer_id, max_total: 400,
+         window_seconds: 86400, on_fail: require_approval}
+      # Caps what one staff member's agent session can refund in a day across all guests.
+      - {id: refund-daily-per-user, field: amount, key: caller, max_total: 1500,
+         window_seconds: 86400, on_fail: require_approval}
+
+  update_reservation:
+    rules:
+      - {id: reservation-in-caller-region, check: same_region, on_fail: deny}
+      - {id: party-size-limit, field: guests, op: "<=", value: 8, on_fail: require_approval}
+
+  cancel_reservation:
+    rules:
+      - {id: reservation-in-caller-region, check: same_region, on_fail: deny}
+
+  export_customer_list:
+    rules:
+      - {id: export-own-region-only, check: same_region, on_fail: deny}
+    hours: {start: "08:00", end: "18:00", tz: UTC}

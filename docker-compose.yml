@@ -1,0 +1,19 @@
+services:
+  gateway:
+    build: .
+    ports:
+      - "8080:8080"
+    env_file: .env
+    environment:
+      GATEWAY_POLICY_PATH: /app/policy.yaml
+      GATEWAY_AUDIT_PATH: /data/audit.jsonl
+    volumes:
+      - ./policy.yaml:/app/policy.yaml:ro
+      - audit:/data
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+
+volumes:
+  audit:

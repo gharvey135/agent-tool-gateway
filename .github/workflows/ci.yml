@@ -1,0 +1,40 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Validate policy
+        run: python -m gateway.cli check-policy policy.yaml
+      - name: Unit and API tests
+        run: pytest
+      - name: Scenario eval
+        run: python -m eval.run_eval
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t agent-tool-gateway .
+      - name: Smoke test
+        run: |
+          docker run -d --name gw -p 8080:8080 \
+            -e GATEWAY_JWT_SECRET=ci-only-secret-0123456789-0123456789-abcd \
+            agent-tool-gateway
+          for i in $(seq 1 20); do curl -fs localhost:8080/healthz && break; sleep 1; done
+          curl -fs localhost:8080/healthz
