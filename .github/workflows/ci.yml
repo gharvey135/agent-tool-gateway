@@ -19,7 +19,9 @@ jobs:
       - name: Install
         run: pip install -e ".[dev]"
       - name: Validate policy
-        run: python -m gateway.cli check-policy policy.yaml
+        run: |
+          python -m gateway.cli check-policy policy.yaml
+          python -m gateway.cli check-policy policy.quickstart.yaml
       - name: Unit and API tests
         run: pytest
       - name: Scenario eval

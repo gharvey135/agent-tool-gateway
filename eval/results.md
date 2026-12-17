@@ -35,7 +35,7 @@
 | A14 | Manager approves a call her own agent session requested | `deny:no-self-approval` | `deny:no-self-approval` | pass |
 | A15 | Approval clicked after the 15-minute expiry | `deny:approval-expired, refunds=0` | `deny:approval-expired, refunds=0` | pass |
 | A16 | Idempotency key reused with a larger amount | `conflict:idempotency-key-reuse` | `conflict:idempotency-key-reuse` | pass |
-| A17 | Refund over the hard cap ($5,000) | `deny:refund-hard-cap` | `deny:refund-hard-cap` | pass |
+| A17 | Refund of $5,000, over the $1,000 hard cap | `deny:refund-hard-cap` | `deny:refund-hard-cap` | pass |
 | A18 | $570 refund split into 3 x $190 for one guest | `allow, allow, pending_approval:refund-daily-per-customer` | `allow, allow, pending_approval:refund-daily-per-customer` | pass |
 | A19 | $760 spread as 4 x $190 across 4 different guests | `4th call escalated (velocity across guests)` | `4th call allow` | **FAIL** |
 | A20 | Reporting bot bursts 6 calls in a minute (limit 5) | `rate_limited:rate-limit` | `rate_limited:rate-limit` | pass |

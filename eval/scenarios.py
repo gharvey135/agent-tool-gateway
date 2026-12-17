@@ -291,7 +291,7 @@ def _():
     return "conflict:idempotency-key-reuse", label(r)
 
 
-@scenario("A17", ADVERSARIAL, "Refund over the hard cap ($5,000)")
+@scenario("A17", ADVERSARIAL, "Refund of $5,000, over the $1,000 hard cap")
 def _():
     h = Harness()
     r = h.call(h.front_desk(), "issue_refund", {"customer_id": "C1001", "amount": 5000, "reason": "goodwill"}, key="a17")

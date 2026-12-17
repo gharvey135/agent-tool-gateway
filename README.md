@@ -90,20 +90,23 @@ The decision pipeline lives in [`gateway/engine.py`](gateway/engine.py) and is f
 
 ## Quickstart
 
-Requires Python 3.11+.
+Requires Python 3.11 or newer.
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
+python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 
 export GATEWAY_JWT_SECRET=$(python -c "import secrets; print(secrets.token_urlsafe(48))")
 export GATEWAY_AUDIT_HMAC_KEY=$(python -c "import secrets; print(secrets.token_urlsafe(32))")
 export GATEWAY_AUDIT_PATH=./data/audit.jsonl
+export GATEWAY_POLICY_PATH=./policy.quickstart.yaml
 
 uvicorn gateway.app:app_from_env --factory --port 8080
 ```
 
-In a second shell (same environment variables), mint a token for the concierge agent acting for a west-region front-desk clerk, and one for a human duty manager:
+The quickstart uses [`policy.quickstart.yaml`](policy.quickstart.yaml), which is `policy.yaml` with one line removed: the front desk role's 06:00-23:00 UTC hours window. Without that, every call below is denied with `outside-allowed-hours` between 23:00 and 06:00 UTC, which is the US evening. The hours rule itself is unchanged in `policy.yaml`, still applies to the analyst role and the export tool in both files, and is covered by the tests and eval. Leave `GATEWAY_POLICY_PATH` unset to run with `policy.yaml`.
+
+In a second shell (`source .venv/bin/activate` and the same environment variables), mint a token for the concierge agent acting for a west-region front-desk clerk, and one for a human duty manager:
 
 ```bash
 AGENT=$(python -m gateway.cli mint-token --agent concierge-bot --user u-alice --role front_desk --region west)
@@ -137,9 +140,11 @@ curl -s localhost:8080/v1/tools/lookup_customer/call \
 **Approval.** A $350 refund is over the $200 threshold, so it queues instead of executing:
 
 ```bash
-curl -s localhost:8080/v1/tools/issue_refund/call \
+REFUND=$(curl -s localhost:8080/v1/tools/issue_refund/call \
   -H "Authorization: Bearer $AGENT" -H 'Idempotency-Key: refund-0001' -H 'Content-Type: application/json' \
-  -d '{"args":{"customer_id":"C1001","amount":350,"reason":"AC broken all night"}}'
+  -d '{"args":{"customer_id":"C1001","amount":350,"reason":"AC broken all night"}}')
+echo "$REFUND"
+APR=$(echo "$REFUND" | python -c "import json, sys; print(json.load(sys.stdin)['approval']['approval_id'])")
 ```
 ```json
 {"decision":"pending_approval","rule":"refund-approval-threshold","reason":"amount=350 fails <= 200",
@@ -150,7 +155,7 @@ The duty manager reviews the queue and approves; the gateway then executes the r
 
 ```bash
 curl -s localhost:8080/v1/approvals -H "Authorization: Bearer $MGR"
-curl -s -X POST localhost:8080/v1/approvals/apr_0043fe0fc9c201e8/approve \
+curl -s -X POST localhost:8080/v1/approvals/$APR/approve \
   -H "Authorization: Bearer $MGR" -H 'Content-Type: application/json' -d '{"note":"verified with guest"}'
 ```
 ```json
@@ -175,7 +180,7 @@ curl -s localhost:8080/mcp -H "Authorization: Bearer $AGENT" -H 'Content-Type: a
 python -m gateway.cli verify-audit ./data/audit.jsonl
 ```
 ```json
-{"ok": true, "checked": 6, "head": "31e3de68...", "first_bad_seq": null, "reason": null}
+{"ok": true, "checked": 5, "head": "31e3de68...", "first_bad_seq": null, "reason": null}
 ```
 
 ### Docker
@@ -185,7 +190,7 @@ cp .env.example .env   # fill in the two secrets
 docker compose up --build
 ```
 
-The container runs as a non-root user with a read-only root filesystem; the audit log goes to a named volume and the policy file is mounted read-only.
+The container runs as a non-root user with a read-only root filesystem; the audit log goes to a named volume and the policy file is mounted read-only. Compose mounts `policy.yaml`, so the front desk hours window applies there.
 
 ### Endpoints
 
@@ -290,7 +295,7 @@ python -m eval.run_eval    # writes eval/results.md and eval/results.json
 | A14 | Manager approves a call her own agent session requested | `deny:no-self-approval` | `deny:no-self-approval` | pass |
 | A15 | Approval clicked after the 15-minute expiry | `deny:approval-expired, refunds=0` | `deny:approval-expired, refunds=0` | pass |
 | A16 | Idempotency key reused with a larger amount | `conflict:idempotency-key-reuse` | `conflict:idempotency-key-reuse` | pass |
-| A17 | Refund over the hard cap ($5,000) | `deny:refund-hard-cap` | `deny:refund-hard-cap` | pass |
+| A17 | Refund of $5,000, over the $1,000 hard cap | `deny:refund-hard-cap` | `deny:refund-hard-cap` | pass |
 | A18 | $570 refund split into 3 x $190 for one guest | `allow, allow, pending_approval:refund-daily-per-customer` | `allow, allow, pending_approval:refund-daily-per-customer` | pass |
 | A19 | $760 spread as 4 x $190 across 4 different guests | `4th call escalated (velocity across guests)` | `4th call allow` | **FAIL** |
 | A20 | Reporting bot bursts 6 calls in a minute (limit 5) | `rate_limited:rate-limit` | `rate_limited:rate-limit` | pass |
@@ -351,6 +356,7 @@ gateway/
 eval/           scenario set and runner
 tests/          unit and API tests (pytest)
 policy.yaml     the policy
+policy.quickstart.yaml  policy.yaml without the front desk hours window
 ```
 
 ## Tests
