@@ -329,15 +329,6 @@ A test (`tests/test_cli_and_eval.py`) asserts the failure list is exactly these 
 - **Prompt injection.** The gateway does not try to detect injected instructions, and does not need to. Policy is enforced on the call itself, using the identity in the signed token, regardless of what the model was told. Injected text inside an id field fails the schema (A01); injected fields fail `additionalProperties` (A02, A03); injected text in a free-text field is stored as data and grants nothing (A23); an injected instruction to export or refund beyond limits hits the same rules as any other call. What injection can still do is make the agent take actions that are individually within policy (A26), which is why thresholds and approval steps matter.
 - **Sensitive data.** Responses are redacted before they reach the agent, so contact details and card numbers do not end up in model context, transcripts or logs. Error messages for out-of-region and non-existent records are identical (A07).
 
-## Limitations
-
-- State (rate-limit windows, idempotency records, cumulative totals, the approval queue) is in memory, so it resets on restart and does not work across replicas. The interfaces in [`gateway/state.py`](gateway/state.py) are small so they can move to Redis or Postgres.
-- The MCP surface is a JSON-RPC subset (`initialize`, `tools/list`, `tools/call`) over plain HTTP POST. It is not the full streamable-HTTP transport with sessions and server-sent events.
-- Approval executes the call as originally submitted; it does not re-run the region check, so a resource that moved region while the request waited would still be acted on.
-- The policy vocabulary is deliberately small. Cross-field rules (`amount <= booking_total`) need a new named check in code.
-- Redaction is regex plus Luhn. It misses obfuscated or unusual formats (A25), and it does not redact names or addresses.
-- The backends are in-memory fakes. Wiring a real one means replacing the handler and `region_of` in `gateway/tools.py`.
-
 ## Repository layout
 
 ```
